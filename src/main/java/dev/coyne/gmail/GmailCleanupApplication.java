@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 
 import org.yaml.snakeyaml.Yaml;
 
@@ -30,7 +31,7 @@ public class GmailCleanupApplication {
 	private static Logger logger = Logger.getLogger("logger");
 	
 	private static boolean batchDelete = true;
-	private static int daysToKeep = 90;
+	private static int daysToKeep = 0;
   /**
    * Application name.
    */
@@ -77,9 +78,7 @@ public class GmailCleanupApplication {
         .setAccessType("offline")
         .build();
     LocalServerReceiver receiver = new LocalServerReceiver.Builder().setPort(8888).build();
-    Credential credential = new AuthorizationCodeInstalledApp(flow, receiver).authorize("user");
-    //returns an authorized Credential object.
-    return credential;
+    return new AuthorizationCodeInstalledApp(flow, receiver).authorize("user");
   }
 
   public static void main(String... args) throws IOException, GeneralSecurityException {
@@ -108,17 +107,24 @@ public class GmailCleanupApplication {
   private static void cleanup(String filterType, Object filters) {
 	  logger.info("Processing filterType: " + filterType);
 	  List<String> filterList = (List<String>)filters;
-	  filterList.forEach(filterText -> cleanupForFilter(filterType + ":" + filterText));
+	  //filterList.forEach(filterText -> cleanupForFilter(filterType + ":" + filterText));
+	  int messageDeletedCount = filterList
+			  					.stream()
+			  					.mapToInt(filterText -> cleanupForFilter(filterType + ":" + filterText))
+			  					.sum();
+	  logger.info("***** TOTAL MESSAGES DELETED: " + messageDeletedCount);
   }
   
-  private static void cleanupForFilter(String filter) {
+  private static int cleanupForFilter(String filter) {
+	int msgSize = 0;
 	try {
 		if (daysToKeep > 0) {
 			filter = filter + " Older_than:"+daysToKeep+"d";
 		}
 	    List<Message> messages = gmailService.getMessagesByFilter(filter);
 	    if (messages != null && messages.size() > 0) {
-		    logger.info(filter + "->  Messages to delete: " + messages.size());
+	    	msgSize = messages.size();
+		    logger.info(filter + "->  Messages to delete: " + msgSize);
 		    if (batchDelete) {
 		    	gmailService.batchDelete(messages);
 		    	logger.info(filter + "->  Batch delete complete");
@@ -133,5 +139,6 @@ public class GmailCleanupApplication {
 	} catch (IOException e) {
 		e.printStackTrace();
 	}
+	return msgSize;
   }
 }
